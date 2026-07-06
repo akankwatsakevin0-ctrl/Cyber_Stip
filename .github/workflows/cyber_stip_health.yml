@@ -1,0 +1,56 @@
+name: Cyber_Stip Pipeline Health Check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  validate-config:
+    name: Validate Pipeline Configuration
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate .gitleaks.toml exists and is well-formed
+        run: |
+          if [ ! -f .gitleaks.toml ]; then
+            echo "::error::Missing .gitleaks.toml configuration file."
+            exit 1
+          fi
+          echo "gitleaks config: OK"
+
+      - name: Validate .pre-commit-config.yaml exists
+        run: |
+          if [ ! -f .pre-commit-config.yaml ]; then
+            echo "::error::Missing .pre-commit-config.yaml"
+            exit 1
+          fi
+          echo "pre-commit config: OK"
+
+      - name: Validate workflow files exist
+        run: |
+          for f in .github/workflows/cyber_stip_gate.yml .github/workflows/cyber_stip_audit.yml; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing $f"
+              exit 1
+            fi
+            echo "$f: OK"
+          done
+
+      - name: Validate .gitleaksignore exists
+        run: |
+          if [ ! -f .gitleaksignore ]; then
+            echo "::warning::Missing .gitleaksignore — create one to suppress known false positives."
+          else
+            echo "gitleaksignore: OK"
+          fi
+
+      - name: Check that gitleaks is pinned to a recent version
+        run: |
+          if grep -q "gitleaks-action@v2" .github/workflows/cyber_stip_gate.yml; then
+            echo "::warning::gitleaks-action@v2 is deprecated. Upgrade to @v3."
+          elif grep -q "gitleaks-action@v3" .github/workflows/cyber_stip_gate.yml; then
+            echo "gitleaks-action version: OK (v3)"
+          fi

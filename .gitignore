@@ -1,0 +1,18 @@
+# Cyber_Stip root project files
+
+# Ignore cloned tool repos (they are dependencies, not part of this project)
+/gitleaks/
+/gitleaks-action/
+/trufflehog/
+
+# Python / pre-commit
+__pycache__/
+*.pyc
+.pre-commit-config.yaml.bak
+
+# Baseline files (generated at init time, tracked separately)
+.baseline.json
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,57 @@
+name: Cyber_Stip CI Gatekeeper
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: "Git ref to use as baseline (leave empty for no baseline)"
+        required: false
+        type: string
+        default: ""
+
+env:
+  GITLEAKS_CONFIG: ".gitleaks.toml"
+
+jobs:
+  gitleaks-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch baseline ref if specified
+        if: inputs.baseline_ref != ''
+        run: |
+          git fetch origin "${{ inputs.baseline_ref }}" --depth=1
+
+      - name: Generate baseline from base branch (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          MERGE_BASE=$(git merge-base HEAD "origin/${{ github.base_ref }}" 2>/dev/null || echo "")
+          if [ -n "$MERGE_BASE" ]; then
+            gitleaks git --report-path .baseline.json --log-level=warn "origin/${{ github.base_ref }}" 2>/dev/null || true
+          fi
+
+      - name: Run Gitleaks Action (v3)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_CONFIG: ${{ env.GITLEAKS_CONFIG }}
+          GITLEAKS_ENABLE_COMMENTS: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks

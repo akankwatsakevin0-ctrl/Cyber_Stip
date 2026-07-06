@@ -1,0 +1,151 @@
+name: Cyber_Stip Deep Live Audit
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      scan_depth:
+        description: "Scan depth (full vs recent)"
+        required: true
+        type: choice
+        default: "since-main"
+        options:
+          - "full"
+          - "since-main"
+      fail_on_findings:
+        description: "Fail workflow if verified secrets found"
+        required: true
+        type: boolean
+        default: true
+      notify_slack:
+        description: "Send notification to Slack"
+        required: true
+        type: boolean
+        default: true
+
+env:
+  SCAN_RESULTS_FILE: trufflehog_results.json
+  SCAN_SUMMARY_FILE: trufflehog_summary.md
+
+jobs:
+  trufflehog-audit:
+    name: TruffleHog Verified Secret Audit
+    runs-on: ubuntu-latest
+    outputs:
+      findings_count: ${{ steps.count-findings.outputs.count }}
+      has_findings: ${{ steps.count-findings.outputs.has_findings }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine scan scope
+        id: scope
+        run: |
+          if [[ "${{ inputs.scan_depth }}" == "since-main" ]] || [[ "${{ github.event_name }}" == "schedule" ]]; then
+            echo "Since main branch is the default scope for nightly scans."
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "base=main" >> "$GITHUB_OUTPUT"
+          else
+            echo "head=" >> "$GITHUB_OUTPUT"
+            echo "base=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run TruffleHog Deep Scan
+        id: scan
+        continue-on-error: true
+        uses: trufflesecurity/trufflehog@main
+        with:
+          extra_args: >-
+            --only-verified
+            --json
+            --fail
+            --results=verified
+
+      - name: Save raw findings
+        if: always()
+        run: |
+          if [ -f trufflehog_output.json ]; then
+            cp trufflehog_output.json "${{ env.SCAN_RESULTS_FILE }}"
+          else
+            echo '[]' > "${{ env.SCAN_RESULTS_FILE }}"
+          fi
+
+      - name: Count findings
+        id: count-findings
+        if: always()
+        run: |
+          COUNT=$(jq length "${{ env.SCAN_RESULTS_FILE }}" 2>/dev/null || echo "0")
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          if [ "$COUNT" -gt 0 ]; then echo "has_findings=true" >> "$GITHUB_OUTPUT"; else echo "has_findings=false" >> "$GITHUB_OUTPUT"; fi
+          echo "Found $COUNT verified secret(s)."
+
+      - name: Generate summary report
+        if: steps.count-findings.outputs.has_findings == 'true'
+        run: |
+          cat > "${{ env.SCAN_SUMMARY_FILE }}" << 'EOF'
+          ## Cyber_Stip Deep Live Audit Results
+
+          | Detector | Secret (redacted) | File | Line |
+          |----------|-------------------|------|------|
+          EOF
+          jq -r '.[] | "| \(.DetectorName // "unknown") | \(.Redacted // "N/A") | \(.SourceMetadata.Data.Git.file // "N/A") | \(.SourceMetadata.Data.Git.line // "N/A") |"' \
+            "${{ env.SCAN_RESULTS_FILE }}" >> "${{ env.SCAN_SUMMARY_FILE }}"
+
+      - name: Post summary to job
+        if: steps.count-findings.outputs.has_findings == 'true'
+        run: |
+          echo "## Cyber_Stip Audit Results" >> "$GITHUB_STEP_SUMMARY"
+          echo "**${{ steps.count-findings.outputs.count }} verified secret(s) found.**" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | "- \(.DetectorName // "unknown"): `\(.Redacted // "N/A")` in \(.SourceMetadata.Data.Git.file // "N/A"):\(.SourceMetadata.Data.Git.line // "N/A")"' \
+            "${{ env.SCAN_RESULTS_FILE }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trufflehog-audit-results-${{ github.run_id }}
+          path: |
+            ${{ env.SCAN_RESULTS_FILE }}
+            ${{ env.SCAN_SUMMARY_FILE }}
+          retention-days: 90
+
+      - name: Send Slack notification
+        if: >
+          steps.count-findings.outputs.has_findings == 'true' &&
+          (inputs.notify_slack == true || github.event_name == 'schedule')
+        uses: slackapi/slack-github-action@v2
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":warning: Cyber_Stip Audit found ${{ steps.count-findings.outputs.count }} verified live secret(s) in ${{ github.repository }}",
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": ":warning: Verified Secrets Detected"
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*Repository:* ${{ github.repository }}\n*Run:* <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Workflow>\n*Count:* ${{ steps.count-findings.outputs.count }} verified secret(s)"
+                  }
+                }
+              ]
+            }
+
+      - name: Fail pipeline if verified secrets found
+        if: >
+          inputs.fail_on_findings == true &&
+          steps.count-findings.outputs.has_findings == 'true'
+        run: |
+          echo "::error::${{ steps.count-findings.outputs.count }} verified live secret(s) found. Pipeline failing as configured."
+          exit 183

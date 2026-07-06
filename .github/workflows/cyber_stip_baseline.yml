@@ -1,0 +1,35 @@
+name: Cyber_Stip Baseline Seeder
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch to generate baseline for"
+        required: true
+        type: string
+        default: "main"
+
+jobs:
+  generate-baseline:
+    name: Generate Gitleaks Baseline
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.target_branch }}
+
+      - name: Generate baseline report
+        run: |
+          gitleaks git --report-path .baseline.json --log-level=warn . 2>/dev/null || true
+          if [ -f .baseline.json ]; then
+            FINDINGS=$(jq length .baseline.json 2>/dev/null || echo "0")
+            echo "Baseline generated with $FINDINGS finding(s)."
+
+      - name: Upload baseline as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-baseline-${{ inputs.target_branch }}
+          path: .baseline.json
+          retention-days: 365

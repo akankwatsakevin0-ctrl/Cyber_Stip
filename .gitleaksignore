@@ -1,0 +1,6 @@
+# Cyber_Stip Gitleaks Ignore File
+# Add fingerprints here to suppress known false positives.
+# Format: <commit>:<file>:<rule-id>:<line>
+#
+# Example:
+# abc123def4567890abcdef1234567890abcdef12:src/config/sample.env:generic-api-key:42
