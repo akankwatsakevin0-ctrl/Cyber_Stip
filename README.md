@@ -60,31 +60,81 @@ Cyber_Stip provides a defense-in-depth approach to secret management:
 
 ### Prerequisites
 
-- Python 3.8+
-- Git
-- Gitleaks (see init script for auto-install)
+- **Python 3.8+** — [Download Python](https://python.org)
+- **Git** — [Download Git](https://git-scm.com)
+- **Gitleaks** — The init script can auto-install it, or [download manually](https://github.com/gitleaks/gitleaks/releases)
 
-### Local Setup (Windows)
+### Step-by-Step Setup
 
+#### 1. Clone the repository
+
+```bash
+git clone https://github.com/akankwatsakevin0-ctrl/Cyber_Stip.git
+cd Cyber_Stip
+```
+
+#### 2. Run the initialization script
+
+**Windows (PowerShell as Administrator):**
 ```powershell
-# Run the initialization script as Administrator
+Set-ExecutionPolicy RemoteSigned -Scope CurrentUser   # If needed
 .\init-cyber-stip.ps1
 ```
 
-### Local Setup (Linux/macOS)
-
+**Linux/macOS:**
 ```bash
-# Make the script executable and run
 chmod +x init-cyber-stip.sh
 ./init-cyber-stip.sh
 ```
 
-The init script will:
-1. Install/verify pre-commit
-2. Install/verify Gitleaks
-3. Validate configuration files
-4. Install pre-commit hooks
-5. Generate an initial baseline
+#### 3. What the script does
+
+The init script automates everything:
+
+| Step | Action |
+|------|--------|
+| 1 | Checks Python is installed |
+| 2 | Installs `pre-commit` via pip (if missing) |
+| 3 | Downloads and installs Gitleaks (Windows only; Linux/macOS users install separately) |
+| 4 | Validates that all config files exist (`.gitleaks.toml`, `.pre-commit-config.yaml`, `.gitleaksignore`) |
+| 5 | Initializes git repo (if not already one) |
+| 6 | Installs pre-commit hooks into `.git/hooks/` |
+| 7 | Generates an initial `.baseline.json` to suppress known historical findings |
+
+#### 4. Verify it's working
+
+Test the hook by trying to commit a fake secret:
+
+```bash
+echo "password = \"supersecret123\"" > test.txt
+git add test.txt
+git commit -m "test"
+# ⛔ Should be BLOCKED by Gitleaks with a warning
+
+# Clean up test file
+rm test.txt
+```
+
+If the commit was blocked — **Cyber_Stip is active!** 🎉
+
+### Adding Cyber_Stip to an Existing Repo
+
+To use these secret scanning rules in another project:
+
+```bash
+# Copy the config files to your repo
+cp /path/to/Cyber_Stip/.gitleaks.toml /your/repo/
+cp /path/to/Cyber_Stip/.pre-commit-config.yaml /your/repo/
+cp /path/to/Cyber_Stip/.gitleaksignore /your/repo/
+
+# Copy the GitHub workflows
+mkdir -p /your/repo/.github/workflows
+cp /path/to/Cyber_Stip/.github/workflows/* /your/repo/.github/workflows/
+
+# Install the pre-commit hook
+cd /your/repo
+pre-commit install
+```
 
 ## Project Structure
 
